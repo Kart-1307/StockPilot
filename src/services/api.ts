@@ -42,16 +42,73 @@ import type {
   ExcelStrategyPreset,
 } from '../types/excel';
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+
+function resolveApiUrl(url: string): string {
+  if (!API_BASE_URL || /^https?:\/\//i.test(url)) {
+    return url;
+  }
+  return `${API_BASE_URL}${url.startsWith('/') ? url : `/${url}`}`;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function extractReadableMessage(value: unknown, depth = 0): string | null {
+  if (depth > 3 || value === null || value === undefined) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    const parts = value
+      .map((item) => extractReadableMessage(item, depth + 1))
+      .filter((msg): msg is string => Boolean(msg));
+    return parts.length > 0 ? parts.join('; ') : null;
+  }
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    for (const key of ['detail', 'message', 'error', 'msg', 'reason']) {
+      if (key in record) {
+        const extracted = extractReadableMessage(record[key], depth + 1);
+        if (extracted) return extracted;
+      }
+    }
+    if (typeof record.code === 'string' && record.code.trim()) {
+      return record.code.trim();
+    }
+  }
+  return null;
+}
+
+function extractErrorMessage(rawText: string, status: number): string {
+  const fallback = `Request failed (${status})`;
+  const trimmed = rawText.trim();
+  if (!trimmed) return fallback;
+
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    const extracted = extractReadableMessage(parsed);
+    if (extracted) return extracted;
+  } catch {
+    if (trimmed.length <= 240 && !trimmed.startsWith('<')) {
+      return trimmed;
+    }
+  }
+  return fallback;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit, maxRetries = 2): Promise<T> {
   let lastError: Error | null = null;
+  const targetUrl = resolveApiUrl(url);
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     try {
-      const response = await fetch(url, {
+      const response = await fetch(targetUrl, {
         ...init,
         headers: {
           Accept: 'application/json',
@@ -82,14 +139,7 @@ async function requestJson<T>(url: string, init?: RequestInit, maxRetries = 2): 
       }
 
       if (!response.ok) {
-        let message = `Request failed (${response.status})`;
-        try {
-          const errBody = JSON.parse(rawText) as { error?: string; detail?: string };
-          message = errBody.detail || errBody.error || message;
-        } catch {
-          // ignore non-JSON error text
-        }
-        throw new Error(message);
+        throw new Error(extractErrorMessage(rawText, response.status));
       }
 
       try {
@@ -394,9 +444,10 @@ export const api = {
   },
 
   async downloadExcelTemplate(): Promise<Blob> {
-    const res = await fetch('/api/v1/excel/template');
+    const res = await fetch(resolveApiUrl('/api/v1/excel/template'));
     if (!res.ok) {
-      throw new Error(`Failed to download sample Excel template (${res.status}).`);
+      const rawText = await res.text().catch(() => '');
+      throw new Error(extractErrorMessage(rawText, res.status));
     }
     return res.blob();
   },
@@ -405,13 +456,14 @@ export const api = {
     stocks: ExcelAnalyzedStock[];
     preset: ExcelStrategyPreset;
   }): Promise<Blob> {
-    const res = await fetch('/api/v1/excel/export', {
+    const res = await fetch(resolveApiUrl('/api/v1/excel/export'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     });
     if (!res.ok) {
-      throw new Error(`Failed to export ranked Excel workbook (${res.status}).`);
+      const rawText = await res.text().catch(() => '');
+      throw new Error(extractErrorMessage(rawText, res.status));
     }
     return res.blob();
   },
