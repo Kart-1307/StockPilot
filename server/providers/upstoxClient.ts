@@ -496,8 +496,11 @@ export class UpstoxClient {
     4
   );
   private disabledUntilMs = 0;
+  private readonly accessToken: string;
 
-  constructor(private readonly accessToken: string) {}
+  constructor(accessToken: string) {
+    this.accessToken = accessToken;
+  }
 
   get isAvailable(): boolean {
     return isUpstoxTokenConfigured(this.accessToken) && Date.now() >= this.disabledUntilMs;

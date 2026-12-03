@@ -4,7 +4,6 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import type { AdvisoryHorizon } from './src/types/advisor.ts';
 import type { SystemHealthResponse, Timeframe } from './src/types/market.ts';
 import type { BacktestStrategyMode } from './src/types/performance.ts';
@@ -952,6 +951,7 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
