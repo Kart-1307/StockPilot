@@ -1,0 +1,6 @@
+{
+  "name": "StockPilot AI",
+  "description": "AI-powered Indian stock market advisory and intelligence platform for NSE and BSE historical research, market tracking, and quantitative analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
